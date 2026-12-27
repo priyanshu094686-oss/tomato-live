@@ -8,7 +8,7 @@ const BASE_URL = process.env.BASE_URL ?? `http://localhost:${env.PORT}`;
 const SIM_ORDERS = Number(process.env.SIM_ORDERS ?? 300);
 const SIM_RIDERS = Number(process.env.SIM_RIDERS ?? 100);
 const SIM_RAMP_MS = Number(process.env.SIM_RAMP_MS ?? 40_000);
-const SIM_WAIT_MS = Number(process.env.SIM_WAIT_MS ?? 45_000);
+const SIM_WAIT_MS = Number(process.env.SIM_WAIT_MS ?? 60_000);
 
 interface ActorInfo {
   id: string;
@@ -289,11 +289,11 @@ async function runSimulator() {
       }
     }
 
-    // 4. Wait up to SIM_WAIT_MS for orders to finish delivering (while staying under 2 min total)
+    // 4. Wait up to SIM_WAIT_MS (60s) after load until no order is READY (and deliveries finish)
     const waitDeadline = Date.now() + SIM_WAIT_MS;
     while (Date.now() < waitDeadline) {
       const rem = await pool.query<{ cnt: number }>(
-        `SELECT COUNT(*)::int AS cnt FROM orders WHERE id = ANY($1::uuid[]) AND status <> 'DELIVERED'`,
+        `SELECT COUNT(*)::int AS cnt FROM orders WHERE id = ANY($1::uuid[]) AND status IN ('READY', 'PICKED_UP')`,
         [createdOrderIds],
       );
       if ((rem.rows[0]?.cnt ?? 0) === 0) break;
@@ -318,10 +318,24 @@ async function runSimulator() {
       `SELECT COUNT(*)::int AS cnt FROM riders WHERE load > capacity`,
     );
 
-    const stuckReadyRes = await pool.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM orders WHERE id = ANY($1::uuid[]) AND status = 'READY'`,
+    const stuckReadyRowsRes = await pool.query<{ id: string }>(
+      `SELECT id FROM orders WHERE id = ANY($1::uuid[]) AND status = 'READY'`,
       [createdOrderIds],
     );
+    const stuckReadyIds = stuckReadyRowsRes.rows.map((r) => r.id);
+
+    const stuckOrderHistory =
+      stuckReadyIds.length > 0
+        ? (
+            await pool.query(
+              `SELECT order_id, id AS offer_id, rider_id, status, capacity_released, expires_at, created_at, updated_at
+               FROM dispatch_offers
+               WHERE order_id = ANY($1::uuid[])
+               ORDER BY created_at ASC`,
+              [stuckReadyIds],
+            )
+          ).rows
+        : [];
 
     const deliveredRes = await pool.query<{ cnt: number }>(
       `SELECT COUNT(*)::int AS cnt FROM orders WHERE id = ANY($1::uuid[]) AND status = 'DELIVERED'`,
@@ -355,7 +369,8 @@ async function runSimulator() {
       ordersWithTwoRiders: twoRidersRes.rows[0]?.cnt ?? 0,
       maxRidersOverCapacityDuringRun,
       ridersOverCapacityAtEnd: overCapEndRes.rows[0]?.cnt ?? 0,
-      ordersStuckInReady: stuckReadyRes.rows[0]?.cnt ?? 0,
+      ordersStuckInReady: stuckReadyIds.length,
+      ...(stuckReadyIds.length > 0 ? { stuckOrderHistory } : {}),
       unexpectedErrorCount,
       expectedLateAccept409s: expectedLate409Count,
       readyToOfferMs: {
