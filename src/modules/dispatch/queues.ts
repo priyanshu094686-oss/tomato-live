@@ -20,7 +20,7 @@ export interface DispatchQueues {
 }
 
 export function createBullMqDispatchQueues(redisUrl: string): DispatchQueues {
-  const connection = { url: redisUrl };
+  const connection = { url: redisUrl, family: 0 };
   const dispatchQueue = new Queue<DispatchOrderJobData>(DISPATCH_ORDER_QUEUE, { connection });
   const expiryQueue = new Queue<OfferExpiryJobData>(OFFER_EXPIRY_QUEUE, { connection });
 

@@ -35,7 +35,7 @@ export function startDispatchWorkers(deps: {
   sweeperIntervalMs?: number;
   dispatchOptions?: DispatchOptions;
 }): WorkerRuntime {
-  const connection = { url: deps.redisUrl };
+  const connection = { url: deps.redisUrl, family: 0 };
   const concurrency = deps.concurrency ?? 5;
   const sweeperIntervalMs = deps.sweeperIntervalMs ?? 5_000;
 

@@ -47,6 +47,7 @@ async function main() {
   process.on('SIGTERM', shutdown);
 
   await app.listen({ port: env.PORT, host: env.HOST });
+  console.log(`Tomato Live API listening on http://${env.HOST}:${env.PORT}`);
 }
 
 main().catch((err) => {
