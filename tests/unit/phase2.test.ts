@@ -292,6 +292,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     });
     const orderId = createRes.json().order.id as string;
     orders.get(orderId)!.rider_id = riderA;
+    orders.get(orderId)!.payment_status = 'PAID';
 
     // Customer B cannot view or cancel Customer A's order
     const getByCustomerB = await app.inject({
@@ -358,6 +359,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     });
     const orderId = createRes.json().order.id as string;
     orders.get(orderId)!.rider_id = riderA;
+    orders.get(orderId)!.payment_status = 'PAID';
 
     // Illegal jump PLACED -> READY
     const jumpRes = await app.inject({
@@ -441,6 +443,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
       payload: validPayload,
     });
     const orderId = createRes.json().order.id as string;
+    orders.get(orderId)!.payment_status = 'PAID';
 
     const [acceptRes, cancelRes] = await Promise.all([
       app.inject({

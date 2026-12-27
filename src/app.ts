@@ -12,6 +12,7 @@ import { Env, loadEnv } from './config/env.js';
 import { DbClient } from './db/pool.js';
 import { registerEvalRoutes } from './modules/eval/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
+import { registerPaymentRoutes } from './modules/payments/routes.js';
 import { registerErrorHandler } from './shared/errors.js';
 
 export interface AppDependencies {
@@ -80,6 +81,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   }
 
   registerOrderRoutes(app, { db: deps.db, env });
+  await registerPaymentRoutes(app, { db: deps.db, env });
 
   return app;
 }

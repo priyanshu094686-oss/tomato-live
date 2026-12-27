@@ -142,6 +142,14 @@ export async function transitionOrderStatus(
   assertOrderAccess(actor, order);
   validateOrderTransition(order.status, toStatus, actor.role);
 
+  if (toStatus === 'ACCEPTED' && order.payment_status !== 'PAID') {
+    throw new AppError(
+      409,
+      'PAYMENT_REQUIRED',
+      'Order must be paid before it can be accepted',
+    );
+  }
+
   const updated = await db.query<OrderRow>(
     `UPDATE orders
      SET status = $1, updated_at = NOW()

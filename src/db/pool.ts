@@ -5,6 +5,7 @@ export interface DbClient {
     text: string,
     params?: unknown[],
   ): Promise<QueryResult<T>>;
+  transaction?<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
 }
 
 export function createPool(connectionString: string): Pool {
@@ -27,4 +28,17 @@ export async function withTransaction<T>(
   } finally {
     client.release();
   }
+}
+
+export async function runInTransaction<T>(
+  db: DbClient,
+  fn: (tx: DbClient) => Promise<T>,
+): Promise<T> {
+  if (db instanceof Pool) {
+    return withTransaction(db, (client) => fn(client));
+  }
+  if (db.transaction) {
+    return db.transaction(fn);
+  }
+  return fn(db);
 }
