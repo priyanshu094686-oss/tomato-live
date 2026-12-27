@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { loadEnv } from '../config/env.js';
+import { createPool } from './pool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -53,7 +54,7 @@ export async function runMigrations(pool: Pool): Promise<string[]> {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = loadEnv();
-  const pool = new Pool({ connectionString: env.DATABASE_URL });
+  const pool = createPool(env.DATABASE_URL);
   runMigrations(pool)
     .then((applied) => {
       console.log('Migrations applied:', applied.length ? applied : 'none (up to date)');
