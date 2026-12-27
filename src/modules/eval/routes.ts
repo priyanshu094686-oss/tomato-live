@@ -99,4 +99,61 @@ export function registerEvalRoutes(
       });
     },
   );
+
+  const createMenuItemBodySchema = z.object({
+    restaurantId: z.string().uuid(),
+    name: z.string().min(1).max(120),
+    price: z.number().int().positive(),
+    available: z.boolean().optional().default(true),
+  });
+
+  const createMenuItemResponseSchema = z.object({
+    menuItem: z.object({
+      id: z.string().uuid(),
+      restaurantId: z.string().uuid(),
+      name: z.string(),
+      price: z.number().int().positive(),
+      available: z.boolean(),
+    }),
+  });
+
+  typed.post(
+    '/api/eval/menu-items',
+    {
+      schema: {
+        tags: ['eval'],
+        summary: 'Create a menu item with server-side price for evaluation',
+        body: createMenuItemBodySchema,
+        response: {
+          201: createMenuItemResponseSchema,
+          400: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { restaurantId, name, price, available } = request.body;
+      const result = await deps.db.query<{
+        id: string;
+        restaurant_id: string;
+        name: string;
+        price: number;
+        available: boolean;
+      }>(
+        `INSERT INTO menu_items (restaurant_id, name, price, available)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, restaurant_id, name, price, available`,
+        [restaurantId, name, price, available],
+      );
+      const row = result.rows[0];
+      return reply.status(201).send({
+        menuItem: {
+          id: row.id,
+          restaurantId: row.restaurant_id,
+          name: row.name,
+          price: row.price,
+          available: row.available,
+        },
+      });
+    },
+  );
 }

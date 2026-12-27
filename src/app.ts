@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { Env, loadEnv } from './config/env.js';
 import { DbClient } from './db/pool.js';
 import { registerEvalRoutes } from './modules/eval/routes.js';
+import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerErrorHandler } from './shared/errors.js';
 
 export interface AppDependencies {
@@ -77,6 +78,8 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   if (env.ENABLE_EVAL) {
     registerEvalRoutes(app, { db: deps.db, env });
   }
+
+  registerOrderRoutes(app, { db: deps.db, env });
 
   return app;
 }
