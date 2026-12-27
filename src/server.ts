@@ -1,14 +1,24 @@
 import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createPool } from './db/pool.js';
+import { RedisGeoClient } from './modules/riders/service.js';
+import { createRedisClient } from './redis/client.js';
 
 async function main() {
   const env = loadEnv();
   const pool = createPool(env.DATABASE_URL);
-  const app = await buildApp({ db: pool, env });
+  const redis = createRedisClient(env.REDIS_URL);
+  await redis.connect();
+
+  const app = await buildApp({
+    db: pool,
+    redis: redis as unknown as RedisGeoClient,
+    env,
+  });
 
   const shutdown = async () => {
     await app.close();
+    await redis.quit();
     await pool.end();
     process.exit(0);
   };
