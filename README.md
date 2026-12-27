@@ -32,6 +32,18 @@ docker run --rm -p 3000:3000 --env-file .env tomato-live
 ```
 The container entrypoint (`node dist/start.js`) runs PostgreSQL migrations, starts the Fastify HTTP API, and starts the BullMQ dispatch workers + 5-second sweeper.
 
+### 4. Deploy on Railway
+1. In [Railway](https://railway.app), click **New Project -> Deploy from GitHub repo** and select `priyanshu094686-oss/tomato-live`.
+2. Add a **Redis** service (**+ New -> Database -> Add Redis**). (You can also add Railway PostgreSQL or use your Supabase `DATABASE_URL`.)
+3. In the `tomato-live` service **Variables** tab, set:
+   - `DATABASE_URL`: your Supabase Session Pooler URI (or `${{Postgres.DATABASE_URL}}`)
+   - `REDIS_URL`: `${{Redis.REDIS_URL}}`
+   - `JWT_SECRET`: a strong random string
+   - `PAYMENT_WEBHOOK_SECRET`: a strong webhook secret
+   - `ENABLE_EVAL`: `false` (or `true` for testing `/api/eval/actors`)
+   - `GEMINI_API_KEY` *(optional)* and `GEMINI_MODEL=gemini-3.5-flash-lite`
+4. Railway uses `railway.toml` + `Dockerfile`, runs migrations on startup, checks `/health`, and exposes `/docs`.
+
 ---
 
 ## Environment Variables (`.env.example`)
