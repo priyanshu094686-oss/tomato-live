@@ -137,6 +137,17 @@ describe('Phase 7: Support Ask, Tool Calling, Delay Rules & Ops (Real Postgres +
       fallbackUsed: false,
     });
 
+    // Also works with only a question and no orderId (defaults to customer's latest order)
+    const noOrderIdRes = await app.inject({
+      method: 'POST',
+      url: '/api/support/ask',
+      headers: { authorization: `Bearer ${customer.token}` },
+      payload: { question: 'Where is my latest order?' },
+    });
+    expect(noOrderIdRes.statusCode).toBe(200);
+    expect(noOrderIdRes.json().orderId).toBe(orderId);
+    expect(noOrderIdRes.json().status).toBe('ACCEPTED');
+
     await app.close();
   });
 

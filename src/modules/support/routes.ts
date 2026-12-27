@@ -12,7 +12,7 @@ import { createGeminiSupportClient, SupportLlmClient } from './llm.js';
 import { askSupport } from './service.js';
 
 const askBodySchema = z.object({
-  orderId: z.string().uuid(),
+  orderId: z.string().uuid().optional(),
   question: z.string().min(1).max(1000),
 });
 
@@ -27,7 +27,7 @@ const delayReasonSchema = z.enum([
 ]);
 
 const askResponseSchema = z.object({
-  orderId: z.string().uuid(),
+  orderId: z.string().uuid().nullable(),
   status: orderStatusSchema.nullable(),
   delayReason: delayReasonSchema.nullable(),
   answer: z.string(),

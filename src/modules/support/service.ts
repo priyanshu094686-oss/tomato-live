@@ -9,7 +9,7 @@ import { SupportLlmClient } from './llm.js';
 import { createSupportToolRunner } from './tools.js';
 
 export interface SupportAskResponse {
-  orderId: string;
+  orderId: string | null;
   status: OrderStatus | null;
   delayReason: DelayReason | null;
   answer: string;
@@ -52,26 +52,34 @@ export async function askSupport(
   redis: Redis,
   env: Env,
   actor: ActorClaims,
-  input: { orderId: string; question: string },
+  input: { orderId?: string; question: string },
   llmClient?: SupportLlmClient,
   nowMs: number = Date.now(),
 ): Promise<SupportAskResponse> {
-  const orderRes =
-    actor.role === 'admin'
+  const orderRes = input.orderId
+    ? actor.role === 'admin'
       ? await db.query<OrderRow>(`SELECT * FROM orders WHERE id = $1`, [input.orderId])
       : await db.query<OrderRow>(
           `SELECT * FROM orders WHERE id = $1 AND customer_id = $2`,
           [input.orderId, actor.id],
+        )
+    : actor.role === 'admin'
+      ? await db.query<OrderRow>(`SELECT * FROM orders ORDER BY created_at DESC LIMIT 1`)
+      : await db.query<OrderRow>(
+          `SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1`,
+          [actor.id],
         );
 
   const order = orderRes.rows[0] ?? null;
 
   if (!order) {
     return {
-      orderId: input.orderId,
+      orderId: input.orderId ?? null,
       status: null,
       delayReason: null,
-      answer: 'Order not found for your account.',
+      answer: input.orderId
+        ? 'Order not found for your account.'
+        : 'You do not have any orders yet.',
       toolCalls: [],
       fallbackUsed: false,
     };

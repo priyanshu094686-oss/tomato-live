@@ -9,7 +9,7 @@ export interface DbClient {
 }
 
 export function createPool(connectionString: string): Pool {
-  return new Pool({ connectionString });
+  return new Pool({ connectionString, max: 30 });
 }
 
 export async function withTransaction<T>(
