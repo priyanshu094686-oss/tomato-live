@@ -17,9 +17,9 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   PAYMENT_WEBHOOK_SECRET: z.string().default('whsec_dev_secret'),
-  LLM_API_KEY: z.string().default(''),
-  LLM_BASE_URL: z.string().default('https://api.openai.com/v1'),
-  LLM_MODEL: z.string().default('gpt-4o-mini'),
+  GEMINI_API_KEY: z.string().default(''),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
 });
 
 export type Env = z.infer<typeof envSchema>;

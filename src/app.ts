@@ -17,6 +17,8 @@ import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPaymentRoutes } from './modules/payments/routes.js';
 import { registerRiderRoutes } from './modules/riders/routes.js';
 import { RedisGeoClient } from './modules/riders/service.js';
+import { SupportLlmClient } from './modules/support/llm.js';
+import { registerSupportRoutes } from './modules/support/routes.js';
 import { registerTrackingRoutes } from './modules/tracking/routes.js';
 import { TrackingPubSub } from './modules/tracking/service.js';
 import { registerErrorHandler } from './shared/errors.js';
@@ -26,6 +28,7 @@ export interface AppDependencies {
   redis?: RedisGeoClient;
   pubsub?: TrackingPubSub;
   queues?: DispatchQueues;
+  llmClient?: SupportLlmClient;
   env?: Env;
   now?: () => number;
   trackingHeartbeatMs?: number;
@@ -112,6 +115,16 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       pubsub: tracking.pubsub,
       env,
       heartbeatMs: deps.trackingHeartbeatMs,
+    });
+  }
+
+  if (deps.redis) {
+    registerSupportRoutes(app, {
+      db: deps.db,
+      redis: deps.redis as unknown as Redis,
+      env,
+      llmClient: deps.llmClient,
+      now: deps.now,
     });
   }
 

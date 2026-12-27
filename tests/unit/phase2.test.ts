@@ -121,7 +121,7 @@ function createInMemoryOrderDb(initialMenu: MenuItemRecord[]): {
         return { rows: [{ ...row }], rowCount: 1 } as never;
       }
 
-      if (sql.includes('UPDATE dispatch_offers')) {
+      if (sql.includes('UPDATE dispatch_offers') || sql.includes('INSERT INTO order_status_history')) {
         return { rows: [], rowCount: 0 } as never;
       }
 

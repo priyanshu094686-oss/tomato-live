@@ -93,7 +93,12 @@ export async function createOrder(
   );
 
   if (insertResult.rowCount && insertResult.rowCount > 0) {
-    return { order: mapOrderRow(insertResult.rows[0]), created: true };
+    const createdRow = insertResult.rows[0];
+    await db.query(
+      `INSERT INTO order_status_history (order_id, status) VALUES ($1, 'PLACED')`,
+      [createdRow.id],
+    );
+    return { order: mapOrderRow(createdRow), created: true };
   }
 
   const existing = await db.query<OrderRow>(
@@ -172,6 +177,11 @@ export async function transitionOrderStatus(
         'Order status was modified concurrently; please retry',
       );
     }
+
+    await tx.query(
+      `INSERT INTO order_status_history (order_id, status) VALUES ($1, $2)`,
+      [orderId, toStatus],
+    );
 
     if (toStatus === 'CANCELLED') {
       const releasedOffers = await tx.query<{ rider_id: string }>(

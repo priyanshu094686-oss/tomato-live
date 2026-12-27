@@ -88,6 +88,10 @@ function createInMemoryPaymentDb(initialOrders: OrderRow[]) {
         return { rows: [{ ...row }], rowCount: 1 } as never;
       }
 
+      if (sql.includes('INSERT INTO order_status_history')) {
+        return { rows: [], rowCount: 0 } as never;
+      }
+
       throw new Error(`Unhandled SQL in payment test mock: ${sql}`);
     },
   };
