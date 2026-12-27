@@ -1,7 +1,9 @@
+import { Redis } from 'ioredis';
 import { DbClient, runInTransaction } from '../../db/pool.js';
 import { AppError } from '../../shared/errors.js';
 import { mapOrderRow, OrderDto, OrderRow } from '../orders/types.js';
 import { findNearestRiders, RedisGeoClient } from '../riders/service.js';
+import { publishOrderTrackingUpdate, TrackingPubSub } from '../tracking/service.js';
 import { DispatchQueues } from './queues.js';
 
 export const DISPATCH_RADIUS_KM = 5;
@@ -151,6 +153,7 @@ export async function acceptOffer(
   db: DbClient,
   riderId: string,
   offerId: string,
+  tracking?: { redis: Redis; pubsub: TrackingPubSub },
 ): Promise<{ offerId: string; order: OrderDto }> {
   const lookup = await db.query<{ order_id: string }>(
     `SELECT order_id FROM dispatch_offers WHERE id = $1 AND rider_id = $2`,
@@ -161,7 +164,7 @@ export async function acceptOffer(
     throw new AppError(404, 'OFFER_NOT_FOUND', 'Offer not found');
   }
 
-  return runInTransaction(db, async (tx) => {
+  const result = await runInTransaction(db, async (tx) => {
     // Canonical lock order: orders -> dispatch_offers
     const orderRes = await tx.query<OrderRow>(
       `SELECT * FROM orders WHERE id = $1 FOR UPDATE`,
@@ -213,9 +216,18 @@ export async function acceptOffer(
 
     return {
       offerId: offerRes.rows[0].id,
-      order: mapOrderRow(updatedOrderRes.rows[0]),
+      orderRow: updatedOrderRes.rows[0],
     };
   });
+
+  if (tracking) {
+    await publishOrderTrackingUpdate(tracking.redis, tracking.pubsub, result.orderRow);
+  }
+
+  return {
+    offerId: result.offerId,
+    order: mapOrderRow(result.orderRow),
+  };
 }
 
 export async function expireOffer(

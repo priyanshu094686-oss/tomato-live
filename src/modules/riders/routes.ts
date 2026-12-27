@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { Env } from '../../config/env.js';
 import { DbClient } from '../../db/pool.js';
@@ -7,6 +8,7 @@ import { AppError, errorResponseSchema } from '../../shared/errors.js';
 import { createAuthenticateHook, requireRoles } from '../auth/middleware.js';
 import { acceptOffer, getRiderPendingOffers } from '../dispatch/service.js';
 import { orderSchema } from '../orders/types.js';
+import { publishTrackingForRiderPing, TrackingPubSub } from '../tracking/service.js';
 import { RedisGeoClient, updateRiderLocation } from './service.js';
 
 const riderParamsSchema = z.object({
@@ -45,7 +47,13 @@ const acceptOfferResponseSchema = z.object({
 
 export function registerRiderRoutes(
   app: FastifyInstance,
-  deps: { db: DbClient; redis?: RedisGeoClient; env: Env; now?: () => number },
+  deps: {
+    db: DbClient;
+    redis?: RedisGeoClient;
+    pubsub?: TrackingPubSub;
+    env: Env;
+    now?: () => number;
+  },
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const authenticate = createAuthenticateHook(deps.env.JWT_SECRET);
@@ -79,6 +87,12 @@ export function registerRiderRoutes(
 
         const nowMs = now();
         await updateRiderLocation(redis, id, request.body.lat, request.body.lng, nowMs);
+        if (deps.pubsub) {
+          await publishTrackingForRiderPing(deps.db, deps.pubsub, id, {
+            lat: request.body.lat,
+            lng: request.body.lng,
+          });
+        }
 
         return {
           ok: true as const,
@@ -138,7 +152,11 @@ export function registerRiderRoutes(
       if (request.actor!.id !== id) {
         throw new AppError(403, 'FORBIDDEN', 'Riders can only accept their own offers');
       }
-      return acceptOffer(deps.db, id, offerId);
+      const tracking =
+        deps.pubsub && deps.redis
+          ? { redis: deps.redis as unknown as Redis, pubsub: deps.pubsub }
+          : undefined;
+      return acceptOffer(deps.db, id, offerId, tracking);
     },
   );
 }

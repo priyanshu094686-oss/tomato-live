@@ -1,7 +1,9 @@
+import { Redis } from 'ioredis';
 import { DbClient, runInTransaction } from '../../db/pool.js';
 import { AppError } from '../../shared/errors.js';
 import { ActorClaims } from '../auth/jwt.js';
 import { DispatchQueues } from '../dispatch/queues.js';
+import { publishOrderTrackingUpdate, TrackingPubSub } from '../tracking/service.js';
 import { validateOrderTransition } from './stateMachine.js';
 import {
   assertOrderAccess,
@@ -131,8 +133,9 @@ export async function transitionOrderStatus(
   orderId: string,
   toStatus: OrderStatus,
   queues?: DispatchQueues,
+  tracking?: { redis: Redis; pubsub: TrackingPubSub },
 ): Promise<OrderDto> {
-  const updatedOrder = await runInTransaction(db, async (tx) => {
+  const updatedRow = await runInTransaction(db, async (tx) => {
     // Canonical lock order: orders -> dispatch_offers -> riders
     const existing = await tx.query<OrderRow>(
       `SELECT * FROM orders WHERE id = $1 FOR UPDATE`,
@@ -208,12 +211,16 @@ export async function transitionOrderStatus(
       }
     }
 
-    return mapOrderRow(updated.rows[0]);
+    return updated.rows[0];
   });
 
   if (toStatus === 'READY' && queues) {
     await queues.enqueueDispatchOrder(orderId);
   }
 
-  return updatedOrder;
+  if (tracking) {
+    await publishOrderTrackingUpdate(tracking.redis, tracking.pubsub, updatedRow);
+  }
+
+  return mapOrderRow(updatedRow);
 }

@@ -1,11 +1,13 @@
 import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { Env } from '../../config/env.js';
 import { DbClient } from '../../db/pool.js';
 import { AppError, errorResponseSchema } from '../../shared/errors.js';
 import { createAuthenticateHook, requireRoles } from '../auth/middleware.js';
 import { DispatchQueues } from '../dispatch/queues.js';
+import { TrackingPubSub } from '../tracking/service.js';
 import { createOrder, getOrderById, transitionOrderStatus } from './service.js';
 import { orderSchema, orderStatusSchema } from './types.js';
 
@@ -39,7 +41,12 @@ const orderEnvelopeSchema = z.object({
 
 export function registerOrderRoutes(
   app: FastifyInstance,
-  deps: { db: DbClient; env: Env; queues?: DispatchQueues },
+  deps: {
+    db: DbClient;
+    env: Env;
+    queues?: DispatchQueues;
+    tracking?: { redis: Redis; pubsub: TrackingPubSub };
+  },
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const authenticate = createAuthenticateHook(deps.env.JWT_SECRET);
@@ -131,6 +138,7 @@ export function registerOrderRoutes(
         request.params.id,
         request.body.status,
         deps.queues,
+        deps.tracking,
       );
       return { order };
     },

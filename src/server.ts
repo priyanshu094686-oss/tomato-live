@@ -3,6 +3,7 @@ import { loadEnv } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { createBullMqDispatchQueues } from './modules/dispatch/queues.js';
 import { RedisGeoClient } from './modules/riders/service.js';
+import { createRedisTrackingPubSub } from './modules/tracking/service.js';
 import { createRedisClient } from './redis/client.js';
 
 async function main() {
@@ -11,10 +12,12 @@ async function main() {
   const redis = createRedisClient(env.REDIS_URL);
   await redis.connect();
   const queues = createBullMqDispatchQueues(env.REDIS_URL);
+  const pubsub = createRedisTrackingPubSub(redis);
 
   const app = await buildApp({
     db: pool,
     redis: redis as unknown as RedisGeoClient,
+    pubsub,
     queues,
     env,
   });

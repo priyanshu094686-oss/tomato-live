@@ -9,6 +9,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { Env, loadEnv } from './config/env.js';
+import { Redis } from 'ioredis';
 import { DbClient } from './db/pool.js';
 import { DispatchQueues } from './modules/dispatch/queues.js';
 import { registerEvalRoutes } from './modules/eval/routes.js';
@@ -16,14 +17,18 @@ import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPaymentRoutes } from './modules/payments/routes.js';
 import { registerRiderRoutes } from './modules/riders/routes.js';
 import { RedisGeoClient } from './modules/riders/service.js';
+import { registerTrackingRoutes } from './modules/tracking/routes.js';
+import { TrackingPubSub } from './modules/tracking/service.js';
 import { registerErrorHandler } from './shared/errors.js';
 
 export interface AppDependencies {
   db: DbClient;
   redis?: RedisGeoClient;
+  pubsub?: TrackingPubSub;
   queues?: DispatchQueues;
   env?: Env;
   now?: () => number;
+  trackingHeartbeatMs?: number;
 }
 
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
@@ -86,9 +91,29 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     registerEvalRoutes(app, { db: deps.db, env });
   }
 
-  registerOrderRoutes(app, { db: deps.db, env, queues: deps.queues });
+  const tracking =
+    deps.redis && deps.pubsub
+      ? { redis: deps.redis as unknown as Redis, pubsub: deps.pubsub }
+      : undefined;
+
+  registerOrderRoutes(app, { db: deps.db, env, queues: deps.queues, tracking });
   await registerPaymentRoutes(app, { db: deps.db, env });
-  registerRiderRoutes(app, { db: deps.db, redis: deps.redis, env, now: deps.now });
+  registerRiderRoutes(app, {
+    db: deps.db,
+    redis: deps.redis,
+    pubsub: deps.pubsub,
+    env,
+    now: deps.now,
+  });
+  if (tracking) {
+    registerTrackingRoutes(app, {
+      db: deps.db,
+      redis: tracking.redis,
+      pubsub: tracking.pubsub,
+      env,
+      heartbeatMs: deps.trackingHeartbeatMs,
+    });
+  }
 
   return app;
 }
