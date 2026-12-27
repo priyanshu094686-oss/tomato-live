@@ -9,7 +9,16 @@ export interface DbClient {
 }
 
 export function createPool(connectionString: string): Pool {
-  return new Pool({ connectionString, max: 30 });
+  const needsSsl =
+    connectionString.includes('supabase.co') ||
+    connectionString.includes('supabase.com') ||
+    connectionString.includes('sslmode=require');
+
+  return new Pool({
+    connectionString,
+    max: 30,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
 }
 
 export async function withTransaction<T>(
