@@ -121,6 +121,10 @@ function createInMemoryOrderDb(initialMenu: MenuItemRecord[]): {
         return { rows: [{ ...row }], rowCount: 1 } as never;
       }
 
+      if (sql.includes('UPDATE dispatch_offers')) {
+        return { rows: [], rowCount: 0 } as never;
+      }
+
       throw new Error(`Unhandled SQL in test mock: ${sql}`);
     },
   };
@@ -303,7 +307,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     expect(getByCustomerB.statusCode).toBe(403);
 
     const cancelByCustomerB = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(customerB, 'customer')}` },
       payload: { status: 'CANCELLED' },
@@ -363,7 +367,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
 
     // Illegal jump PLACED -> READY
     const jumpRes = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(restaurantA, 'restaurant')}` },
       payload: { status: 'READY' },
@@ -373,7 +377,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
 
     // Customer cannot accept own order
     const custAccept = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(customerA, 'customer')}` },
       payload: { status: 'ACCEPTED' },
@@ -382,7 +386,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
 
     // Valid full lifecycle: PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED
     const step1 = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(restaurantA, 'restaurant')}` },
       payload: { status: 'ACCEPTED' },
@@ -391,7 +395,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     expect(step1.json().order.status).toBe('ACCEPTED');
 
     const step2 = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(restaurantA, 'restaurant')}` },
       payload: { status: 'READY' },
@@ -400,7 +404,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     expect(step2.json().order.status).toBe('READY');
 
     const step3 = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(riderA, 'rider')}` },
       payload: { status: 'PICKED_UP' },
@@ -409,7 +413,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
     expect(step3.json().order.status).toBe('PICKED_UP');
 
     const step4 = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(riderA, 'rider')}` },
       payload: { status: 'DELIVERED' },
@@ -419,7 +423,7 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
 
     // Cannot cancel after DELIVERED
     const cancelAfterDelivered = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${token(adminId, 'admin')}` },
       payload: { status: 'CANCELLED' },
@@ -447,13 +451,13 @@ describe('Phase 2: Orders, Idempotency, Server Pricing, State Machine & Access C
 
     const [acceptRes, cancelRes] = await Promise.all([
       app.inject({
-        method: 'PATCH',
+        method: 'POST',
         url: `/api/orders/${orderId}/status`,
         headers: { authorization: `Bearer ${token(restaurantA, 'restaurant')}` },
         payload: { status: 'ACCEPTED' },
       }),
       app.inject({
-        method: 'PATCH',
+        method: 'POST',
         url: `/api/orders/${orderId}/status`,
         headers: { authorization: `Bearer ${token(customerA, 'customer')}` },
         payload: { status: 'CANCELLED' },

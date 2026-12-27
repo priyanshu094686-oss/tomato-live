@@ -1,6 +1,7 @@
-import { DbClient } from '../../db/pool.js';
+import { DbClient, runInTransaction } from '../../db/pool.js';
 import { AppError } from '../../shared/errors.js';
 import { ActorClaims } from '../auth/jwt.js';
+import { DispatchQueues } from '../dispatch/queues.js';
 import { validateOrderTransition } from './stateMachine.js';
 import {
   assertOrderAccess,
@@ -129,42 +130,90 @@ export async function transitionOrderStatus(
   actor: ActorClaims,
   orderId: string,
   toStatus: OrderStatus,
+  queues?: DispatchQueues,
 ): Promise<OrderDto> {
-  const existing = await db.query<OrderRow>(
-    `SELECT * FROM orders WHERE id = $1`,
-    [orderId],
-  );
-  const order = existing.rows[0];
-  if (!order) {
-    throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
-  }
-
-  assertOrderAccess(actor, order);
-  validateOrderTransition(order.status, toStatus, actor.role);
-
-  if (toStatus === 'ACCEPTED' && order.payment_status !== 'PAID') {
-    throw new AppError(
-      409,
-      'PAYMENT_REQUIRED',
-      'Order must be paid before it can be accepted',
+  const updatedOrder = await runInTransaction(db, async (tx) => {
+    // Canonical lock order: orders -> dispatch_offers -> riders
+    const existing = await tx.query<OrderRow>(
+      `SELECT * FROM orders WHERE id = $1 FOR UPDATE`,
+      [orderId],
     );
-  }
+    const order = existing.rows[0];
+    if (!order) {
+      throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+    }
 
-  const updated = await db.query<OrderRow>(
-    `UPDATE orders
-     SET status = $1, updated_at = NOW()
-     WHERE id = $2 AND status = $3
-     RETURNING *`,
-    [toStatus, orderId, order.status],
-  );
+    assertOrderAccess(actor, order);
+    validateOrderTransition(order.status, toStatus, actor.role);
 
-  if (!updated.rowCount || updated.rowCount === 0) {
-    throw new AppError(
-      409,
-      'CONCURRENT_STATE_CHANGE',
-      'Order status was modified concurrently; please retry',
+    if (toStatus === 'ACCEPTED' && order.payment_status !== 'PAID') {
+      throw new AppError(
+        409,
+        'PAYMENT_REQUIRED',
+        'Order must be paid before it can be accepted',
+      );
+    }
+
+    const updated = await tx.query<OrderRow>(
+      `UPDATE orders
+       SET status = $1, updated_at = NOW()
+       WHERE id = $2 AND status = $3
+       RETURNING *`,
+      [toStatus, orderId, order.status],
     );
+
+    if (!updated.rowCount || updated.rowCount === 0) {
+      throw new AppError(
+        409,
+        'CONCURRENT_STATE_CHANGE',
+        'Order status was modified concurrently; please retry',
+      );
+    }
+
+    if (toStatus === 'CANCELLED') {
+      const releasedOffers = await tx.query<{ rider_id: string }>(
+        `UPDATE dispatch_offers
+         SET status = CASE WHEN status = 'PENDING' THEN 'CANCELLED' ELSE status END,
+             capacity_released = TRUE,
+             updated_at = NOW()
+         WHERE order_id = $1
+           AND status IN ('PENDING', 'ACCEPTED')
+           AND capacity_released = FALSE
+         RETURNING rider_id`,
+        [orderId],
+      );
+      for (const row of releasedOffers.rows) {
+        await tx.query(
+          `UPDATE riders SET load = load - 1, updated_at = NOW() WHERE id = $1 AND load > 0`,
+          [row.rider_id],
+        );
+      }
+    }
+
+    if (toStatus === 'DELIVERED') {
+      const releasedOffers = await tx.query<{ rider_id: string }>(
+        `UPDATE dispatch_offers
+         SET capacity_released = TRUE, updated_at = NOW()
+         WHERE order_id = $1
+           AND status = 'ACCEPTED'
+           AND capacity_released = FALSE
+         RETURNING rider_id`,
+        [orderId],
+      );
+      for (const row of releasedOffers.rows) {
+        await tx.query(
+          `UPDATE riders SET load = load - 1, updated_at = NOW() WHERE id = $1 AND load > 0`,
+          [row.rider_id],
+        );
+      }
+    }
+
+    return mapOrderRow(updated.rows[0]);
+  });
+
+  if (toStatus === 'READY' && queues) {
+    await queues.enqueueDispatchOrder(orderId);
   }
 
-  return mapOrderRow(updated.rows[0]);
+  return updatedOrder;
 }

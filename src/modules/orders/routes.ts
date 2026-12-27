@@ -5,6 +5,7 @@ import { Env } from '../../config/env.js';
 import { DbClient } from '../../db/pool.js';
 import { AppError, errorResponseSchema } from '../../shared/errors.js';
 import { createAuthenticateHook, requireRoles } from '../auth/middleware.js';
+import { DispatchQueues } from '../dispatch/queues.js';
 import { createOrder, getOrderById, transitionOrderStatus } from './service.js';
 import { orderSchema, orderStatusSchema } from './types.js';
 
@@ -38,7 +39,7 @@ const orderEnvelopeSchema = z.object({
 
 export function registerOrderRoutes(
   app: FastifyInstance,
-  deps: { db: DbClient; env: Env },
+  deps: { db: DbClient; env: Env; queues?: DispatchQueues },
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const authenticate = createAuthenticateHook(deps.env.JWT_SECRET);
@@ -104,7 +105,7 @@ export function registerOrderRoutes(
     },
   );
 
-  typed.patch(
+  typed.post(
     '/api/orders/:id/status',
     {
       preHandler: [authenticate, requireRoles('customer', 'restaurant', 'rider', 'admin')],
@@ -129,6 +130,7 @@ export function registerOrderRoutes(
         request.actor!,
         request.params.id,
         request.body.status,
+        deps.queues,
       );
       return { order };
     },

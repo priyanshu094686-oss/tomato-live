@@ -10,6 +10,7 @@ import {
 import { z } from 'zod';
 import { Env, loadEnv } from './config/env.js';
 import { DbClient } from './db/pool.js';
+import { DispatchQueues } from './modules/dispatch/queues.js';
 import { registerEvalRoutes } from './modules/eval/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPaymentRoutes } from './modules/payments/routes.js';
@@ -20,6 +21,7 @@ import { registerErrorHandler } from './shared/errors.js';
 export interface AppDependencies {
   db: DbClient;
   redis?: RedisGeoClient;
+  queues?: DispatchQueues;
   env?: Env;
   now?: () => number;
 }
@@ -84,11 +86,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     registerEvalRoutes(app, { db: deps.db, env });
   }
 
-  registerOrderRoutes(app, { db: deps.db, env });
+  registerOrderRoutes(app, { db: deps.db, env, queues: deps.queues });
   await registerPaymentRoutes(app, { db: deps.db, env });
-  if (deps.redis) {
-    registerRiderRoutes(app, { redis: deps.redis, env, now: deps.now });
-  }
+  registerRiderRoutes(app, { db: deps.db, redis: deps.redis, env, now: deps.now });
 
   return app;
 }

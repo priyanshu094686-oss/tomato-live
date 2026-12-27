@@ -2,12 +2,20 @@ import { FastifyInstance } from 'fastify';
 import { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { Env } from '../../config/env.js';
+import { DbClient } from '../../db/pool.js';
 import { AppError, errorResponseSchema } from '../../shared/errors.js';
 import { createAuthenticateHook, requireRoles } from '../auth/middleware.js';
+import { acceptOffer, getRiderPendingOffers } from '../dispatch/service.js';
+import { orderSchema } from '../orders/types.js';
 import { RedisGeoClient, updateRiderLocation } from './service.js';
 
 const riderParamsSchema = z.object({
   id: z.string().uuid(),
+});
+
+const offerParamsSchema = z.object({
+  id: z.string().uuid(),
+  offerId: z.string().uuid(),
 });
 
 const updateLocationBodySchema = z.object({
@@ -21,27 +29,77 @@ const updateLocationResponseSchema = z.object({
   updatedAt: z.string(),
 });
 
+const riderOffersResponseSchema = z.object({
+  offers: z.array(
+    z.object({
+      offer_id: z.string().uuid(),
+      order_id: z.string().uuid(),
+    }),
+  ),
+});
+
+const acceptOfferResponseSchema = z.object({
+  offerId: z.string().uuid(),
+  order: orderSchema,
+});
+
 export function registerRiderRoutes(
   app: FastifyInstance,
-  deps: { redis: RedisGeoClient; env: Env; now?: () => number },
+  deps: { db: DbClient; redis?: RedisGeoClient; env: Env; now?: () => number },
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   const authenticate = createAuthenticateHook(deps.env.JWT_SECRET);
   const now = deps.now ?? (() => Date.now());
 
-  typed.post(
-    '/api/riders/:id/location',
+  if (deps.redis) {
+    const redis = deps.redis;
+    typed.post(
+      '/api/riders/:id/location',
+      {
+        preHandler: [authenticate, requireRoles('rider')],
+        schema: {
+          tags: ['riders'],
+          summary: 'Update rider live coordinates (Redis GEO + last-seen ZSET)',
+          security: [{ bearerAuth: [] }],
+          params: riderParamsSchema,
+          body: updateLocationBodySchema,
+          response: {
+            200: updateLocationResponseSchema,
+            400: errorResponseSchema,
+            401: errorResponseSchema,
+            403: errorResponseSchema,
+          },
+        },
+      },
+      async (request) => {
+        const { id } = request.params;
+        if (request.actor!.id !== id) {
+          throw new AppError(403, 'FORBIDDEN', 'Riders can only update their own location');
+        }
+
+        const nowMs = now();
+        await updateRiderLocation(redis, id, request.body.lat, request.body.lng, nowMs);
+
+        return {
+          ok: true as const,
+          riderId: id,
+          updatedAt: new Date(nowMs).toISOString(),
+        };
+      },
+    );
+  }
+
+  typed.get(
+    '/api/riders/:id/offers',
     {
       preHandler: [authenticate, requireRoles('rider')],
       schema: {
         tags: ['riders'],
-        summary: 'Update rider live coordinates (Redis GEO + last-seen ZSET)',
+        summary: 'List active pending dispatch offers for rider',
         security: [{ bearerAuth: [] }],
         params: riderParamsSchema,
-        body: updateLocationBodySchema,
         response: {
-          200: updateLocationResponseSchema,
-          400: errorResponseSchema,
+          200: riderOffersResponseSchema,
           401: errorResponseSchema,
           403: errorResponseSchema,
         },
@@ -50,17 +108,37 @@ export function registerRiderRoutes(
     async (request) => {
       const { id } = request.params;
       if (request.actor!.id !== id) {
-        throw new AppError(403, 'FORBIDDEN', 'Riders can only update their own location');
+        throw new AppError(403, 'FORBIDDEN', 'Riders can only view their own offers');
       }
+      const offers = await getRiderPendingOffers(deps.db, id);
+      return { offers };
+    },
+  );
 
-      const nowMs = now();
-      await updateRiderLocation(deps.redis, id, request.body.lat, request.body.lng, nowMs);
-
-      return {
-        ok: true as const,
-        riderId: id,
-        updatedAt: new Date(nowMs).toISOString(),
-      };
+  typed.post(
+    '/api/riders/:id/offers/:offerId/accept',
+    {
+      preHandler: [authenticate, requireRoles('rider')],
+      schema: {
+        tags: ['riders'],
+        summary: 'Accept a pending dispatch offer',
+        security: [{ bearerAuth: [] }],
+        params: offerParamsSchema,
+        response: {
+          200: acceptOfferResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request) => {
+      const { id, offerId } = request.params;
+      if (request.actor!.id !== id) {
+        throw new AppError(403, 'FORBIDDEN', 'Riders can only accept their own offers');
+      }
+      return acceptOffer(deps.db, id, offerId);
     },
   );
 }

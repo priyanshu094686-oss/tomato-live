@@ -137,7 +137,7 @@ describe('Phase 3: Payments Webhook & Unpaid Accept Guard', () => {
     const app = await buildApp({ db, env });
 
     const unpaidAccept = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${restaurantToken}` },
       payload: { status: 'ACCEPTED' },
@@ -168,7 +168,7 @@ describe('Phase 3: Payments Webhook & Unpaid Accept Guard', () => {
     expect(orders.get(orderId)!.payment_status).toBe('PAID');
 
     const paidAccept = await app.inject({
-      method: 'PATCH',
+      method: 'POST',
       url: `/api/orders/${orderId}/status`,
       headers: { authorization: `Bearer ${restaurantToken}` },
       payload: { status: 'ACCEPTED' },
